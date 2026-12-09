@@ -1,0 +1,38 @@
+services:
+  nova-api:
+    build: .
+    ports:
+      - "8085:8085"
+    depends_on:
+      - database
+    environment:
+      DB_HOST: database
+      DB_PORT: 5432
+      DB_NAME: novadb
+      DB_USER: nova_user
+      DB_PASSWORD: secret
+
+  poller:
+    build: .
+    entrypoint: [ "java", "-cp", "app.jar", "novatransit.PollerMain" ]
+    depends_on:
+      - database
+    environment:
+      DB_HOST: database
+      DB_PORT: 5432
+      DB_NAME: novadb
+      DB_USER: nova_user
+      DB_PASSWORD: secret
+
+  database:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: novadb
+      POSTGRES_USER: nova_user
+      POSTGRES_PASSWORD: secret
+    volumes:
+      - nova_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+
+volumes:
+  nova_data:

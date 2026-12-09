@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Nova Transit</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Doto:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --page: #eef2f8; --text: #0b1b3a; --muted: #51628a;
+            --panel: #002664; --edge: #002664;
+            --led: #13b5ea; --on-panel: #dbe6fa; --on-dim: #9fb4dc; --gold: #e8cb7e; --rule: rgba(255,255,255,.18);
+            --led-font: 'Doto', 'VT323', ui-monospace, monospace;
+            --body-font: 'Barlow', system-ui, sans-serif;
+        }
+        [data-theme="dark"] { --page: #00112e; --text: #e8eef9; --muted: #8fa3c8; --edge: #1d4f9f; }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: var(--page); color: var(--text); font-family: var(--body-font); font-size: 16px; }
+        header { max-width: 1100px; margin: 0 auto; padding: 24px 24px 16px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+        h1 { margin: 0; font-size: 28px; font-weight: 600; letter-spacing: .01em; }
+        header p { margin: 2px 0 0; color: var(--muted); font-size: 15px; }
+        button { font: 500 14px var(--body-font); color: var(--text); background: transparent; border: 1px solid var(--muted); border-radius: 2px; padding: 8px 14px; cursor: pointer; }
+        button:hover { border-color: var(--text); }
+        button:focus-visible { outline: 3px solid var(--led); outline-offset: 2px; }
+        main { max-width: 1100px; margin: 0 auto; padding: 0 24px 40px; }
+        .panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 2px; color: var(--on-panel); }
+        .led { font-family: var(--led-font); color: var(--led); line-height: 1; font-weight: 700; text-shadow: 0 0 8px rgba(19,181,234,.45); }
+        .hero { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 40px; padding: 28px 32px; margin-bottom: 20px; }
+        .hero .led { font-size: clamp(64px, 11vw, 112px); }
+        .hero .what { font-size: 24px; font-weight: 500; color: #fff; }
+        .hero .meta { margin-top: 6px; font-size: 17px; color: var(--on-dim); }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 20px; }
+        .card h2 { margin: 0; padding: 12px 18px; font-size: 19px; font-weight: 600; color: #fff; border-bottom: 1px solid var(--rule); }
+        .card .sub {padding: 0 18px; height: 38px; display: flex; align-items: center; font-size: 14px; color: var(--on-dim);}
+        .dir { padding: 14px 18px 16px; }
+        .dir + .dir { border-top: 1px solid var(--rule); }
+        .dirhead { display: flex; justify-content: space-between; align-items: center; font-size: 16px; font-weight: 500; color: #fff; }
+        .dir .led { font-size: 46px; margin: 8px 0 6px; }
+        .detail { font-size: 15px; color: var(--on-panel); }
+        .then { font-size: 14px; color: var(--on-dim); margin-top: 2px; }
+        .late { color: var(--gold); }
+        .tag { font-size: 12px; font-weight: 500; padding: 1px 7px; border-radius: 2px; }
+        .tag.live { background: var(--led); color: #00205b; }
+        .tag.sched { border: 1px solid var(--on-dim); color: var(--on-dim); }
+        .warn { margin: 12px 18px 0; padding: 8px 10px; font-size: 14px; background: rgba(232,203,126,.14); color: var(--gold); border-left: 3px solid var(--gold); }
+        .banner { margin-bottom: 16px; padding: 10px 14px; background: var(--gold); color: #3a2c00; font-weight: 500; border-radius: 2px; }
+        .none { padding: 14px 18px 18px; color: var(--on-dim); }
+        footer { margin-top: 20px; font-size: 14px; color: var(--muted); }
+    </style>
+</head>
+<body>
+<header>
+    <div>
+        <h1>Nova Transit</h1>
+        <p>Departures from Villanova University</p>
+    </div>
+</header>
+<main>
+    <div id="banner"></div>
+    <section class="panel hero" id="hero" aria-live="polite"></section>
+    <div class="grid" id="cards"></div>
+    <footer id="footer"></footer>
+</main>
+
+<script>
+    const SOURCES = [
+        { key: 'rail', title: 'Regional Rail', sub: 'Villanova station' },
+        { key: 'nhsl', title: 'Norristown line', sub: 'Villanova station, timetable only' },
+        { key: 'bus',  title: 'Route 105 bus', sub: 'Lancaster Av and Villanova University' }
+    ]; //end SOURCES
+    const TZ = 'America/New_York';
+    const timeFmt = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TZ });
+    const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ });
+    const clock = d => timeFmt.format(d).toLowerCase();
+
+    let lastData = null, connectionLost = false, lastGoodFetch = null;
+
+    function el(tag, cls, text) {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined) e.textContent = text;
+        return e;
+    } //end el
+    const adjusted = d => new Date(Date.parse(d.scheduledTime) + (d.delayMinutes || 0) * 60000);
+    const minutesAway = d => Math.round((adjusted(d).getTime() - Date.now()) / 60000);
+    const isTomorrow = d => dayFmt.format(new Date(d.scheduledTime)) !== dayFmt.format(new Date());
+
+    function ledText(m, d) {
+        if (m <= 0) return 'Now';
+        if (m < 60) return m + ' min';
+        return clock(adjusted(d));
+    } //end ledText
+    function dirLabel(dir) {
+        if (dir === 'Northbound') return 'To Philadelphia';
+        if (dir === 'Southbound') return 'To Malvern and Paoli';
+        return 'To ' + dir;
+    } //end dirLabel
+    function detailLine(d) {
+        const line = el('div', 'detail');
+        line.append((isTomorrow(d) ? 'Tomorrow ' : '') + clock(new Date(d.scheduledTime)) + ', ');
+        if (!d.live) line.append('scheduled');
+        else if (d.delayMinutes > 0) line.append(el('span', 'late', d.delayMinutes + ' min late'));
+        else line.append('on time');
+        return line;
+    } //end detailLine
+
+    function renderHero() {
+        const hero = document.getElementById('hero');
+        hero.replaceChildren();
+        const upcoming = lastData
+            ? lastData.departures.map(d => ({ d, m: minutesAway(d) })).filter(x => x.m >= 0).sort((a, b) => a.m - b.m)
+            : [];
+        if (!upcoming.length) {
+            hero.append(el('div', 'what', lastData ? 'No departures coming up right now.' : 'Loading departures'));
+            return;
+        } //end if
+        const { d, m } = upcoming[0];
+        const svc = SOURCES.find(s => s.key === d.source);
+        const text = el('div');
+        text.append(el('div', 'what', svc.title + ' to ' + d.destination));
+        const meta = el('div', 'meta');
+        meta.append(clock(new Date(d.scheduledTime)) + ', ');
+        if (!d.live) meta.append('scheduled');
+        else if (d.delayMinutes > 0) meta.append(el('span', 'late', d.delayMinutes + ' min late'));
+        else meta.append('live, on time');
+        text.append(meta);
+        hero.append(el('div', 'led', ledText(m, d)), text);
+    } //end renderHero
+
+    function render() {
+        const cards = document.getElementById('cards');
+        const banner = document.getElementById('banner');
+        cards.replaceChildren();
+        banner.replaceChildren();
+        if (connectionLost) {
+            banner.append(el('div', 'banner', lastGoodFetch
+                ? 'Cannot reach the Nova Transit server. Showing data from ' + clock(lastGoodFetch) + '.'
+                : 'Cannot reach the Nova Transit server.'));
+        } //end if
+        renderHero();
+        if (!lastData) return;
+
+        for (const src of SOURCES) {
+            const status = lastData.sources[src.key];
+            const items = lastData.departures.filter(d => d.source === src.key && minutesAway(d) >= 0);
+            const card = el('section', 'panel card');
+            card.append(el('h2', null, src.title), el('div', 'sub', src.sub));
+
+            if (status && status.stale) {
+                const when = status.lastSuccessAt ? clock(new Date(status.lastSuccessAt)) : 'never';
+                card.append(el('div', 'warn', 'SEPTA data could not be refreshed. Showing information from ' + when + '.'));
+            } //end if
+            const dirs = [...new Set(items.map(d => d.direction))];
+            if (!dirs.length) card.append(el('div', 'none', 'No upcoming departures right now.'));
+            for (const dir of dirs) {
+                const list = items.filter(d => d.direction === dir);
+                const first = list[0];
+                const box = el('div', 'dir');
+                const head = el('div', 'dirhead');
+                head.append(el('span', null, dirLabel(dir)), el('span', first.live ? 'tag live' : 'tag sched', first.live ? 'Live' : 'Scheduled'));
+                box.append(head, el('div', 'led', ledText(minutesAway(first), first)), detailLine(first));
+                if (list[1]) box.append(el('div', 'then', 'Then ' + clock(new Date(list[1].scheduledTime))));
+                card.append(box);
+            } //end inner for
+            cards.append(card);
+        } //end outer for
+        document.getElementById('footer').textContent =
+            lastGoodFetch ? 'Last updated at ' + clock(lastGoodFetch) : '';
+    } //end render
+
+    async function refresh() {
+        try {
+            const r = await fetch('/api/departures');
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            lastData = await r.json();
+            lastGoodFetch = new Date();
+            connectionLost = false;
+        } catch (e) { connectionLost = true; }
+        render();
+    } //end refresh
+
+    refresh();
+    setInterval(refresh, 15000);
+</script>
+</body>
+</html>
