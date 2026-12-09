@@ -3,6 +3,7 @@
 A small web app that shows when the next train, trolley, and bus leave from Villanova University, using SEPTA's public data.
 
 Grace Johnson, December 2026
+
 Final project for CSC 2405 Distributed Systems, Villanova University
 
 ## What it does
